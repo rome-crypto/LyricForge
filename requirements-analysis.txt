@@ -1,0 +1,7 @@
+# PySceneDetect also declares opencv-python; install it with --no-deps on headless Linux.
+opencv-python-headless==5.1.0.95
+numpy==2.5.5
+Pillow==13.0.0
+click==8.5.1
+platformdirs==4.16.0
+tqdm==4.70.2

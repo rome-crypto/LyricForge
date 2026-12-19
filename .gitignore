@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+.cache/
+local/
+*.mp4
+*.mov
+*.webm
+*.mp3
+*.wav
+*.flac
+*.m4a
+*.png
+*.jpg
+*.jpeg
+*.webp
