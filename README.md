@@ -1,8 +1,37 @@
 # LyricForge
 
-Local tools for producing short vertical lyric videos. The current milestone is
-reference analysis and approval of three visual proofs. See the [roadmap](ROADMAP.md)
-and [render architecture decision](docs/adr/0001-single-render-engine.md).
+An offline desktop studio for building 9:16 lyric videos from reusable templates.
+LyricForge orchestrates FFmpeg/libass and accepts timed subtitles and beat maps
+from existing tools. See the [roadmap](ROADMAP.md) and [engine audit](docs/engine-audit.md).
+
+## Desktop workflow
+
+1. Select the track, lyric file and one or more background photos or clips.
+2. Set the excerpt start and duration (10–20 s). Choose **Dusk Impact** or
+   **Steel Pulse** and edit the transition cycle, text entrances, grading and
+   font. Save the settings as a JSON template and reopen it with other media.
+3. Use **Перестроить** to inspect the shot/transition plan, **Черновик 720p**
+   to check the look, or **Экспорт 1080p** to write the delivery file.
+   **Пакет…** renders seeded variations of the same excerpt sequentially to a
+   new output directory.
+
+Timed lyrics: LRC, SRT, VTT, or ASS. Plain TXT is spread across the excerpt as
+a draft; use a timed file for reliable vocal synchronization. The optional
+muvid JSON can replace the default FFmpeg accent suggestions. Use **Шрифт…**
+to select a local file; for the supplied font, set its family to `Druk Cyr`.
+The app does not download models or touch reference files unless explicitly selected.
+
+For development, install Python 3.13 with Tk, install runtime requirements,
+and launch from the repository:
+
+```sh
+python3 -m pip install -r requirements-runtime.txt
+python3 lyricforge.py
+```
+
+FFmpeg and FFprobe can live beside the desktop executable (or in its `bin/`
+directory) or on `PATH`. See [native builds](docs/build.md) for developer packaging
+and known distribution gaps.
 
 ## Run a visual proof
 

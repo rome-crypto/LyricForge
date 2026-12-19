@@ -2,14 +2,14 @@
 
 | Phase | Deliverable | Exit check |
 |---|---|---|
-| 0 — Discovery | Tool and source audit, reference measurements, initial architecture | Source and reference roles identified; native software encode works |
-| 1 — Visual proof | Three private renders and independent reference specifications | User approves a direction and verifies lyric timing against the source |
-| 2 — Core | Portable versioned projects and presets, media library, render graph, cached audio analysis, manual line and word timing | Reopen and recover projects, render reliable output, verify Cyrillic and Latin; evaluate optional local alignment |
-| 3 — Batch | Seeded variation, similarity checks, locks, resumable serial export | Generate and export 40 candidates without losing queue state |
-| 4 — Studio | RU/EN native desktop workflow, proxy preview, scoped timeline and editing | Import through batch export end-to-end from the UI |
+| 0 — Discovery | Source and reference measurements; [audit five upstream engines](docs/engine-audit.md) | Done for the audited revisions; [reuse decision](docs/adr/0002-orchestrate-existing-engines.md) recorded |
+| 1 — Visual proof | Private prototypes; Dusk Impact revision informed by the fourth reference | Reference direction approved for iteration; keep tuning cut intensity and typography |
+| 2 — Core | Preserve FFmpeg/libass backend, portable templates, timed lyric import and optional muvid beat maps | Implemented in the desktop alpha. Next: portable projects and recovery, editable line/word timing, qualification of an opt-in alignment worker |
+| 3 — Batch | Seeded variants and serial export | Alpha can plan 40 variants of one excerpt. Next: multiple excerpts and presets in one job, similarity scoring, locks, and resumable jobs |
+| 4 — Studio | Reusable template workflow, excerpt controls, shot plan, 720p preview and 1080p export | Russian desktop alpha with external preview playback. Next: timeline editing, proxies, EN localization and Windows smoke test |
 | 5 — Optimization | Measure real workloads, CPU fallback, optional AMF/VAAPI | Benchmark the target laptop and Linux, including memory and 40 exports |
 | 6 — Distribution | Native CI and tagged builds, runtime packaging and license review, installer and demo | Smoke both OS packages; publish a prerelease, then qualify stable on target hardware |
 
-Phase 1 is the approval gate. Refine the chosen visual direction before investing
-in the full editor. Phase 6 owns the release docs, public demo media, screenshots
-of the studio, visibility decisions and packages.
+Keep iterating on the chosen look through templates while building the
+orchestration workflow. The release phase owns verified installers, license
+notices, public demo media and release artifacts.

@@ -19,7 +19,9 @@ STYLES = {
 TRANSITIONS = {
     "smear": "hblur", "shutter": "fadeblack", "whip_left": "smoothleft",
     "whip_right": "smoothright", "breakup": "dissolve",
+    "snap_zoom": "zoomin", "rgb_slice": "hlslice", "squeeze": "squeezeh",
 }
+TEXT_ANIMATIONS = ("settle", "pop", "slide", "glitch")
 
 
 def material(root, name, category):
@@ -52,8 +54,22 @@ def timestamp(frame):
     return f"{hours}:{minutes:02d}:{seconds:02d}.{fraction:02d}"
 
 
-def impact_layers(y, emphasis):
+def impact_layers(y, emphasis, animation):
     if not emphasis:
+        if animation == "pop":
+            return [(2, rf"\an5\pos(520,{y})\fad(26,52)\fscx74\fscy126\blur1.6"
+                        r"\t(0,65,0.65,\fscx109\fscy110\blur0)"
+                        r"\t(65,145,0.7,\fscx100\fscy100)")]
+        if animation == "slide":
+            return [(2, rf"\an5\move(479,{y},520,{y},0,105)\fad(30,52)\blur2.6"
+                        r"\t(0,95,0.6,\blur0)")]
+        if animation == "glitch":
+            return [
+                (1, rf"\an5\move(531,{y + 3},521,{y},0,105)\bord0\blur0.6"
+                    r"\1c&H5456FF&\alpha&H80&\t(20,105,\alpha&HFF&)"),
+                (2, rf"\an5\move(509,{y - 2},520,{y},0,90)\fad(25,60)\fscx112"
+                    r"\t(0,85,0.5,\fscx100)"),
+            ]
         return [(2, rf"\an5\move(520,{y + 13},520,{y},0,130)\fad(48,55)"
                     r"\fscx94\fscy107\blur2.4\t(0,125,0.65,\blur0.25\fscx100\fscy100)")]
     return [
@@ -103,7 +119,10 @@ def subtitles(recipe, lyrics, font, length):
             split = integer(cue["break_after"], 1, len(words) - 1)
             text = " ".join(words[:split]) + r"\N" + " ".join(words[split:])
         if recipe["style"] == "impact":
-            layers = impact_layers(style["y"], cue.get("emphasis", False))
+            animation = cue.get("animation", "settle")
+            if animation not in TEXT_ANIMATIONS:
+                raise ValueError(f"Unknown text animation: {animation}")
+            layers = impact_layers(style["y"], cue.get("emphasis", False), animation)
         else:
             layers = [(0, rf"\fad({style['fade']},65)\pos(520,{style['y']})")]
         for layer, tags in layers:
@@ -133,6 +152,8 @@ def shot_filter(shot, width, height, count, framed, pixel_format):
         ]
     else:
         filters.append(f"fps={FPS}")
+        if shot.get("hold_tail"):
+            filters.append(f"tpad=stop_mode=clone:stop={count}")
     filters += [f"trim=end_frame={count}", f"settb=1/{FPS}", "setpts=N",
                 "setsar=1", f"format={pixel_format}"]
     return ",".join(filters)
@@ -160,17 +181,24 @@ def montage_filters(shots, lengths, overlaps):
     return graph
 
 
-def render(args, recipe):
+def render(args, recipe, *, explicit=None):
     if recipe["version"] != 1:
         raise ValueError("Unsupported recipe version")
-    root = args.materials.resolve(strict=True)
     output = args.output.resolve()
-    if output.suffix.lower() != ".mp4" or output.is_relative_to(root):
-        raise ValueError("Output must be an MP4 outside the materials folder")
+    if output.suffix.lower() != ".mp4":
+        raise ValueError("Output must be an MP4")
+    if explicit is None:
+        root = args.materials.resolve(strict=True)
+        if output.is_relative_to(root):
+            raise ValueError("Output must be outside the materials folder")
+        audio = material(root, recipe["audio"], "audio")
+        lyrics = (root / "lyrics.txt").read_text(encoding="utf-8-sig").splitlines()
+    else:
+        audio, backgrounds, lyrics = explicit
+        if any(output == source.resolve() for source in (audio, *backgrounds)):
+            raise ValueError("Output would overwrite an input file")
     output.parent.mkdir(parents=True, exist_ok=True)
-    audio = material(root, recipe["audio"], "audio")
     start = number(recipe["start"], 0, 86400)
-    lyrics = (root / "lyrics.txt").read_text(encoding="utf-8-sig").splitlines()
     height = args.height
     width = round(height * 9 / 32) * 2
     framed = recipe["style"] == "finder"
@@ -192,7 +220,10 @@ def render(args, recipe):
     pixel_format = "yuv444p" if any(overlaps) else "yuv420p"
     for index, shot in enumerate(shots):
         count = lengths[index] + overlaps[index]
-        path = material(root, shot["file"], "assets")
+        if explicit is None:
+            path = material(root, shot["file"], "assets")
+        else:
+            path = backgrounds[integer(shot["file"], 0, len(backgrounds) - 1)].resolve(strict=True)
         command.extend(["-threads", "2"])
         if not shot.get("still"):
             command.extend(["-ss", str(number(shot.get("start", 0), 0, 86400))])
@@ -207,6 +238,22 @@ def render(args, recipe):
     brightness = number(grade.get("brightness", 0), -0.15, 0.15)
     saturation = number(grade.get("saturation", 1), 0, 1.5)
     finish = [f"eq=contrast={contrast}:brightness={brightness}:saturation={saturation}"]
+    sharpness = number(grade.get("sharpen", 0), 0, 0.8)
+    if sharpness:
+        finish.append(f"unsharp=5:5:{sharpness}:5:5:0")
+    cool = number(grade.get("cool_shadows", 0), 0, 0.16)
+    if cool:
+        finish.append(f"colorbalance=rs={-cool}:gs={cool / 4}:bs={cool}:pl=1,format={pixel_format}")
+    split_windows = []
+    boundary = 0
+    for shot, count, overlap in zip(shots, lengths, overlaps):
+        boundary += count
+        if overlap and shot["transition_out"]["effect"] == "rgb_slice":
+            split_windows.append(f"between(n,{boundary},{boundary + overlap - 1})")
+    if split_windows:
+        enable = "+".join(split_windows)
+        offset = max(3, round(width * 0.012))
+        finish.append(f"chromashift=cbh={-offset}:crh={offset}:enable='{enable}'")
     if framed:
         inset = round(height * 0.24 / 2) * 2
         window_height = round(width * 3 / 8) * 2
@@ -240,7 +287,10 @@ def render(args, recipe):
             "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
             "-movflags", "+faststart", str(target),
         ])
-        subprocess.run(command, cwd=work, check=True)
+        subprocess.run(
+            command, cwd=work, check=True, capture_output=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
         target.replace(output)
 
 
@@ -256,7 +306,9 @@ def main():
     args = parser.parse_args()
     try:
         render(args, json.loads(args.recipe.read_text(encoding="utf-8")))
-    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
+    except subprocess.CalledProcessError as error:
+        parser.exit(1, f"Render failed:\n{error.stderr.decode(errors='replace')}\n")
+    except (OSError, ValueError, KeyError, TypeError) as error:
         parser.exit(1, f"Render failed: {error}\n")
 
 
