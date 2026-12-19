@@ -128,10 +128,16 @@ def main():
     parser.add_argument("--ffprobe", default="ffprobe")
     args = parser.parse_args()
     args.cache.mkdir(parents=True, exist_ok=True)
-    paths = sorted([*args.materials.glob("references/*.mp4"), *args.materials.glob("assets/videos/*.mp4")])
+    paths = sorted(
+        path for directory in ("references", "assets/videos")
+        for path in (args.materials / directory).glob("*")
+        if path.is_file() and path.suffix.lower() in {".mp4", ".mov", ".webm"}
+    )
+    photo_paths = sorted(args.materials.glob("assets/photos/*.png"))
     source = args.materials / "audio/track.mp3"
     code = Path(__file__).stat().st_mtime_ns
-    key = {str(path): [path.stat().st_size, path.stat().st_mtime_ns] for path in [source, *paths]}
+    key = {str(path): [path.stat().st_size, path.stat().st_mtime_ns]
+           for path in [source, *paths, *photo_paths]}
     report_file = args.cache / "measurements.json"
     if report_file.exists():
         cached = json.loads(report_file.read_text())
@@ -140,7 +146,7 @@ def main():
     track = audio(args.ffmpeg, source)
     results = {path.stem: inspect(args, path, track) for path in paths}
     photos = []
-    for path in sorted(args.materials.glob("assets/photos/*.png")):
+    for path in photo_paths:
         with Image.open(path) as image:
             photos.append((path.stem, ImageOps.contain(image.convert("RGB"), (156, 140))))
     if photos:

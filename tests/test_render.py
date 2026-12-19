@@ -12,6 +12,48 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg tools required")
 class RenderTest(unittest.TestCase):
+    def test_motion_recipe_keeps_cut_times_and_blends_both_shots(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "materials"
+            for name in ("audio", "assets"):
+                (root / name).mkdir(parents=True)
+            subprocess.run(
+                ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=110:d=3",
+                 str(root / "audio/tone.wav")], check=True
+            )
+            for name, rgb in (("red", b"\xe0\x20\x20"), ("blue", b"\x20\x20\xe0"),
+                              ("green", b"\x20\xe0\x20")):
+                (root / f"assets/{name}.ppm").write_bytes(b"P6\n32 32\n255\n" + rgb * 1024)
+            (root / "lyrics.txt").write_text("Один два три\n", encoding="utf-8")
+            recipe = {
+                "version": 1, "audio": "audio/tone.wav", "start": 0, "style": "impact",
+                "shots": [
+                    {"file": "assets/red.ppm", "frames": 14, "still": True,
+                     "transition_out": {"effect": "smear", "frames": 6}},
+                    {"file": "assets/blue.ppm", "frames": 14, "still": True},
+                    {"file": "assets/green.ppm", "frames": 14, "still": True},
+                ],
+                "lyrics": [{"in": 30, "out": 41, "line": 1, "words": [2, 3], "emphasis": True}],
+            }
+            plan = root / "plan.json"
+            plan.write_text(json.dumps(recipe))
+            out = root.parent / "output.mp4"
+            result = subprocess.run(
+                [sys.executable, str(ROOT / "tools/render.py"), str(root), str(plan), str(out),
+                 "--height", "320"], capture_output=True, text=True
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            raw = subprocess.check_output([
+                "ffmpeg", "-v", "error", "-i", str(out), "-an",
+                "-vf", "crop=16:16:0:0,scale=1:1,format=rgb24", "-f", "rawvideo", "-"
+            ])
+            self.assertEqual(len(raw), 42 * 3)
+            self.assertGreater(raw[13 * 3], 180)
+            self.assertGreater(raw[17 * 3], 65)
+            self.assertGreater(raw[17 * 3 + 2], 65)
+            self.assertGreater(raw[27 * 3 + 2], 180)
+            self.assertGreater(raw[28 * 3 + 1], 180)
+
     def test_renders_vertical_mp4_and_rejects_reference_as_footage(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "materials"

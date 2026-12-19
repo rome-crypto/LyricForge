@@ -14,6 +14,11 @@ STYLES = {
     "full": {"size": 72, "y": 1455, "spacing": 1.5, "outline": 2, "bold": -1, "fade": 55},
     "shadow": {"size": 61, "y": 1370, "spacing": 0.6, "outline": 1, "bold": 0, "fade": 115},
     "finder": {"size": 62, "y": 1430, "spacing": 1.2, "outline": 0, "bold": -1, "fade": 65},
+    "impact": {"size": 100, "y": 1040, "spacing": 0.2, "outline": 2, "bold": 0, "fade": 55},
+}
+TRANSITIONS = {
+    "smear": "hblur", "shutter": "fadeblack", "whip_left": "smoothleft",
+    "whip_right": "smoothright", "breakup": "dissolve",
 }
 
 
@@ -47,6 +52,21 @@ def timestamp(frame):
     return f"{hours}:{minutes:02d}:{seconds:02d}.{fraction:02d}"
 
 
+def impact_layers(y, emphasis):
+    if not emphasis:
+        return [(2, rf"\an5\move(520,{y + 13},520,{y},0,130)\fad(48,55)"
+                    r"\fscx94\fscy107\blur2.4\t(0,125,0.65,\blur0.25\fscx100\fscy100)")]
+    return [
+        (0, rf"\an5\pos(520,{y + 90})\frx180\fs142\fscy52\blur2\bord0"
+            r"\1c&H4B4BFF&\alpha&HFF&\t(65,195,\alpha&HC4&)\fad(0,110)"),
+        (1, rf"\an5\pos(520,{y})\fs142\blur16\bord10\3c&H1A14FF&"
+            r"\1c&H2422FF&\alpha&H82&\fad(45,115)"),
+        (2, rf"\an5\move(520,{y + 10},520,{y},0,115)\fs142\bord1.5\3c&H1D1438&"
+            r"\fscx108\fscy110\blur2.4\1c&HDBE0FF&\fad(35,90)"
+            r"\t(25,150,0.65,\fscx100\fscy100\blur0.35\1c&H4D54FF&)"),
+    ]
+
+
 def subtitles(recipe, lyrics, font, length):
     style = STYLES[recipe["style"]]
     document = [
@@ -64,6 +84,11 @@ def subtitles(recipe, lyrics, font, length):
         end = integer(cue["out"], start + 1, length)
         line = integer(cue["line"], 1, len(lyrics))
         words = lyrics[line - 1].split()
+        if "words" in cue:
+            first, last = cue["words"]
+            first = integer(first, 1, len(words))
+            last = integer(last, first, len(words))
+            words = words[first - 1:last]
         if not words:
             raise ValueError(f"Lyric line {line} is blank")
         # Lyric text must never be treated as ASS override syntax.
@@ -77,12 +102,18 @@ def subtitles(recipe, lyrics, font, length):
         if "break_after" in cue:
             split = integer(cue["break_after"], 1, len(words) - 1)
             text = " ".join(words[:split]) + r"\N" + " ".join(words[split:])
-        tags = rf"{{\fad({style['fade']},65)\pos(520,{style['y']})}}"
-        document.append(f"Dialogue: 0,{timestamp(start)},{timestamp(end)},Lyrics,,0,0,0,,{tags}{text}")
+        if recipe["style"] == "impact":
+            layers = impact_layers(style["y"], cue.get("emphasis", False))
+        else:
+            layers = [(0, rf"\fad({style['fade']},65)\pos(520,{style['y']})")]
+        for layer, tags in layers:
+            document.append(
+                f"Dialogue: {layer},{timestamp(start)},{timestamp(end)},Lyrics,,0,0,0,,{{{tags}}}{text}"
+            )
     return "\n".join(document) + "\n"
 
 
-def shot_filter(shot, width, height, count, framed):
+def shot_filter(shot, width, height, count, framed, pixel_format):
     x = number(shot.get("x", 0.5), 0, 1)
     y = number(shot.get("y", 0.5), 0, 1)
     if framed:
@@ -102,8 +133,31 @@ def shot_filter(shot, width, height, count, framed):
         ]
     else:
         filters.append(f"fps={FPS}")
-    filters += [f"trim=end_frame={count}", "setpts=PTS-STARTPTS", "setsar=1", "format=yuv420p"]
+    filters += [f"trim=end_frame={count}", f"settb=1/{FPS}", "setpts=N",
+                "setsar=1", f"format={pixel_format}"]
     return ",".join(filters)
+
+
+def montage_filters(shots, lengths, overlaps):
+    if not any(overlaps):
+        labels = "".join(f"[s{i}]" for i in range(len(shots)))
+        return [f"{labels}concat=n={len(shots)}:v=1:a=0[montage]"]
+
+    graph = []
+    previous = "s0"
+    boundary = lengths[0]
+    for index in range(1, len(shots)):
+        overlap = overlaps[index - 1]
+        if overlap:
+            transition = TRANSITIONS[shots[index - 1]["transition_out"]["effect"]]
+            merge = f"xfade=transition={transition}:duration={overlap / FPS:.9f}:offset={boundary / FPS:.9f}"
+        else:
+            merge = "concat=n=2:v=1:a=0"
+        target = "montage" if index == len(shots) - 1 else f"joined{index}"
+        graph.append(f"[{previous}][s{index}]{merge},settb=1/{FPS},setpts=N[{target}]")
+        previous = target
+        boundary += lengths[index]
+    return graph
 
 
 def render(args, recipe):
@@ -122,22 +176,32 @@ def render(args, recipe):
     framed = recipe["style"] == "finder"
     command = [args.ffmpeg, "-hide_banner", "-loglevel", "error", "-filter_complex_threads", "2"]
     graph = []
-    length = 0
-    for index, shot in enumerate(recipe["shots"]):
-        count = integer(shot["frames"], 1, 600)
-        length += count
+    shots = recipe["shots"]
+    lengths = [integer(shot["frames"], 1, 600) for shot in shots]
+    if not lengths:
+        raise ValueError("At least one shot is required")
+    overlaps = [0] * len(shots)
+    for index, shot in enumerate(shots):
+        if "transition_out" in shot:
+            if index + 1 == len(shots):
+                raise ValueError("A transition requires a following shot")
+            spec = shot["transition_out"]
+            if spec["effect"] not in TRANSITIONS:
+                raise ValueError(f"Unknown transition: {spec['effect']}")
+            overlaps[index] = integer(spec["frames"], 2, min(12, lengths[index + 1] - 1))
+    pixel_format = "yuv444p" if any(overlaps) else "yuv420p"
+    for index, shot in enumerate(shots):
+        count = lengths[index] + overlaps[index]
         path = material(root, shot["file"], "assets")
         command.extend(["-threads", "2"])
         if not shot.get("still"):
             command.extend(["-ss", str(number(shot.get("start", 0), 0, 86400))])
         command.extend(["-i", str(path)])
-        graph.append(f"[{index}:v]{shot_filter(shot, width, height, count, framed)}[s{index}]")
-    if not length:
-        raise ValueError("At least one shot is required")
+        graph.append(f"[{index}:v]{shot_filter(shot, width, height, count, framed, pixel_format)}[s{index}]")
+    length = sum(lengths)
     duration = f"{length / FPS:.9f}"
     command.extend(["-ss", str(start), "-i", str(audio)])
-    joined = "".join(f"[s{i}]" for i in range(len(recipe["shots"])))
-    graph.append(f"{joined}concat=n={len(recipe['shots'])}:v=1:a=0[montage]")
+    graph.extend(montage_filters(shots, lengths, overlaps))
     grade = recipe.get("grade", {})
     contrast = number(grade.get("contrast", 1), 0.5, 1.4)
     brightness = number(grade.get("brightness", 0), -0.15, 0.15)
