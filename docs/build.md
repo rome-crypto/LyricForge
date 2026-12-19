@@ -33,6 +33,24 @@ builds and launches native Windows and Linux test executables. It uses
 runner-installed FFmpeg and does not publish an installer. The workflow file
 is local until GitHub credentials with `workflow` scope are provided.
 
+## Windows x64 portable package
+
+On Windows with Python 3.13 x64, run the native build from PowerShell:
+
+```powershell
+.\scripts\build-windows.ps1
+```
+
+The script downloads SHA-256-pinned FFmpeg and DejaVu Sans archives, builds the
+desktop with PyInstaller, runs the test suite and launches the packaged GUI in
+smoke mode. It writes `dist-windows\LyricForge-windows-x64-dev.zip` and its
+SHA-256 file. Extract the complete ZIP and run `LyricForge\LyricForge.exe`;
+the packaged app does not require Python or a separate FFmpeg installation.
+The portable ZIP is an unsigned development build.
+
+The local `.github/workflows/windows-package.yml` calls the same script on a
+Windows x64 runner and uploads the ZIP and checksum as private run artifacts.
+
 ## Linux development checks
 
 - The packaged GUI launched under Xvfb. The desktop workflow imported a muvid

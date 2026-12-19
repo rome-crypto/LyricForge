@@ -2,6 +2,7 @@
 __pycache__/
 *.pyc
 .cache/
+dist-windows/
 local/
 *.mp4
 *.mov
